@@ -1,39 +1,64 @@
 import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { checkNicknameDuplicate } from "../../api/members/check-nickname-duplicate.ts";
-import { useProfileStore } from "../../stores/profile-store";
+import type { MemberInfo } from "../../api/members/me.ts";
+import { useMeQuery } from "../../hooks/use-me-query.ts";
+import { useUpdateMeMutation } from "../../hooks/use-update-me-mutation.ts";
 import { cn } from "../../utils/cn";
 
+// 내 정보를 불러온 뒤에 폼을 그려요.
+// 폼을 먼저 그리면 닉네임 입력의 초기값이 빈 문자열로 고정되기 때문이에요.
+// 로그인 여부는 (member) 레이아웃에서 확인하므로 여기서는 토큰이 있다고 보고 그려요.
 export default function ProfileEditPage() {
-  const navigate = useNavigate();
-  const currentNickname = useProfileStore((state) => state.nickname);
-  const currentEmail = useProfileStore((state) => state.email);
-  const updateNickname = useProfileStore((state) => state.updateNickname);
+  const meQuery = useMeQuery();
 
-  const [nickname, setNickname] = useState(currentNickname);
+  if (meQuery.isPending) return <ProfileEditMessage>내 정보를 불러오는 중이에요...</ProfileEditMessage>;
+  if (meQuery.isError) return <ProfileEditMessage>내 정보를 불러오지 못했어요.</ProfileEditMessage>;
+
+  return <ProfileEditForm me={meQuery.data} />;
+}
+
+function ProfileEditMessage({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mx-auto flex min-h-[calc(100vh-64px-80px)] w-full max-w-[1360px] flex-col items-center gap-4 px-4 pt-20 text-sm text-gray-500">
+      <p>{children}</p>
+      <Link to="/me" className="font-semibold text-blue-600 underline underline-offset-[3px]">
+        내 정보로 돌아가기
+      </Link>
+    </div>
+  );
+}
+
+function ProfileEditForm({ me }: { me: MemberInfo }) {
+  const navigate = useNavigate();
+  const updateMeMutation = useUpdateMeMutation();
+
+  const [form, setForm] = useState({ nickname: me.nickname });
   const [isChecking, setIsChecking] = useState(false);
   const [isAvailable, setIsAvailable] = useState(false);
 
-  const trimmedNickname = nickname.trim();
-  const isNicknameValid = trimmedNickname.length >= 2 && trimmedNickname.length <= 12;
-  const isChanged = trimmedNickname !== currentNickname;
-  const showNicknameError = nickname.length > 0 && !isNicknameValid;
-  // 닉네임을 바꿨다면 형식과 중복 확인을 모두 통과해야 저장할 수 있어요.
-  const canSave = isChanged && isNicknameValid && isAvailable;
+  const nickname = form.nickname.trim();
+  const isNicknameValid = nickname.length >= 2 && nickname.length <= 12;
+  const isChanged = nickname !== me.nickname;
+  // 닉네임을 2~12자로 바꿨을 때만 저장할 수 있어요. 중복이면 서버가 409로 거절해요.
+  const canSubmit = isNicknameValid && isChanged;
+  const showNicknameError = form.nickname.length > 0 && !isNicknameValid;
+  const isBusy = isChecking || updateMeMutation.isPending;
 
   const handleChangeNickname = (value: string) => {
-    if (isChecking) return;
+    if (isBusy) return;
     setIsAvailable(false);
-    setNickname(value);
+    setForm({ nickname: value });
   };
 
+  // 저장 전에 미리 확인해 볼 수 있는 선택 기능이에요.
   const handleCheckDuplicate = async () => {
-    if (!isNicknameValid || !isChanged || isChecking) return;
+    if (!canSubmit || isBusy) return;
 
     setIsChecking(true);
     setIsAvailable(false);
     try {
-      const response = await checkNicknameDuplicate(trimmedNickname);
+      const response = await checkNicknameDuplicate(nickname);
       setIsAvailable(response.available);
       alert(response.available ? "사용할 수 있는 닉네임이에요." : "이미 사용 중인 닉네임이에요.");
     } catch {
@@ -43,13 +68,16 @@ export default function ProfileEditPage() {
     }
   };
 
-  const handleSave = (e: React.SubmitEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!canSave) return;
-    // 내 정보 수정 API 연동은 8주차에서 진행해요.
-    updateNickname(trimmedNickname);
-    alert("내 정보를 수정했어요.");
-    navigate({ to: "/me" });
+  const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSubmit || updateMeMutation.isPending) return;
+
+    updateMeMutation.mutate(
+      { nickname },
+      {
+        onSuccess: () => navigate({ to: "/me" }),
+      },
+    );
   };
 
   const handleWithdrawClick = () => {
@@ -63,7 +91,7 @@ export default function ProfileEditPage() {
     <div className="min-h-[calc(100vh-64px-80px)] w-full">
       <form
         className="mx-auto flex max-w-[1360px] flex-col px-4 pt-10 pb-20 sm:px-6 lg:px-10"
-        onSubmit={handleSave}
+        onSubmit={handleSubmit}
         noValidate
       >
         <div className="mb-12 flex flex-wrap items-center justify-between gap-4">
@@ -81,9 +109,9 @@ export default function ProfileEditPage() {
             <button
               type="submit"
               className="h-10 rounded-lg bg-blue-600 px-5 text-sm font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-              disabled={!canSave}
+              disabled={!canSubmit || updateMeMutation.isPending}
             >
-              변경사항 저장
+              {updateMeMutation.isPending ? "저장 중" : "저장"}
             </button>
           </div>
         </div>
@@ -123,15 +151,15 @@ export default function ProfileEditPage() {
                   id="edit-nickname"
                   type="text"
                   className="h-full min-w-0 flex-1 bg-transparent text-sm text-gray-900 outline-none disabled:text-gray-400"
-                  value={nickname}
+                  value={form.nickname}
                   onChange={(e) => handleChangeNickname(e.target.value)}
-                  disabled={isChecking}
+                  disabled={isBusy}
                   aria-invalid={showNicknameError}
                 />
                 <button
                   type="button"
                   className="text-[13px] font-semibold whitespace-nowrap text-blue-600 hover:text-blue-700 disabled:cursor-not-allowed disabled:text-gray-300"
-                  disabled={!isNicknameValid || !isChanged || isChecking}
+                  disabled={!canSubmit || isBusy}
                   onClick={handleCheckDuplicate}
                 >
                   {isChecking ? "확인 중" : "중복 확인"}
@@ -152,7 +180,7 @@ export default function ProfileEditPage() {
                 id="edit-email"
                 type="email"
                 className="h-12 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 px-4 text-sm text-gray-500 outline-none"
-                value={currentEmail}
+                value={me.email}
                 disabled
                 readOnly
               />

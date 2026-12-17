@@ -2,14 +2,9 @@ import { useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { checkEmailDuplicate } from "../../api/members/check-email-duplicate.ts";
 import { checkNicknameDuplicate } from "../../api/members/check-nickname-duplicate.ts";
-import { signup } from "../../api/members/signup.ts";
+import { useSignupMutation } from "../../hooks/use-signup-mutation.ts";
+import { EMAIL_REGEX, PASSWORD_REGEX } from "../../utils/auth/validation.ts";
 import { cn } from "../../utils/cn.ts";
-
-// 이메일 형식 검사 (g 플래그를 붙이면 test()마다 결과가 달라질 수 있어 붙이지 않아요)
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-// 영문 대소문자, 숫자, 특수문자(!@#$%^&*)를 모두 포함해 8자 이상
-const PASSWORD_REGEX =
-  /^(?=.*[a-z])(?=.*[A-Z])(?=.*[0-9])(?=.*[!@#$%^&*])[A-Za-z0-9!@#$%^&*]{8,}$/;
 
 const DEFAULT_FORM = {
   email: "",
@@ -50,7 +45,7 @@ export default function SignupPage() {
     email: DEFAULT_DUPLICATE_CHECK,
     nickname: DEFAULT_DUPLICATE_CHECK,
   });
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const signupMutation = useSignupMutation();
 
   // 입력값의 유효성 검사
   const trimmedNickname = form.nickname.trim();
@@ -117,26 +112,25 @@ export default function SignupPage() {
     }
   };
 
-  const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
+  const handleSubmit = (event: React.SubmitEvent<HTMLFormElement>) => {
     // 폼 제출 시 페이지 새로고침 방지
-    e.preventDefault();
-    if (!canSubmit || isSubmitting) return;
+    event.preventDefault();
 
-    setIsSubmitting(true);
-    try {
-      const response = await signup({
+    if (!canSubmit || signupMutation.isPending) return;
+
+    // 성공·실패 alert는 useSignupMutation에서 처리해요.
+    // 실패하면 입력값을 유지한 채 다시 요청할 수 있어요.
+    signupMutation.mutate(
+      {
         email: form.email.trim(),
         nickname: trimmedNickname,
         password: form.password,
-      });
-      alert(response.message);
-      navigate({ to: "/login" });
-    } catch {
-      // 실패하면 입력값을 유지한 채 다시 요청할 수 있어요.
-      alert("회원가입에 실패했어요. 다시 시도해 주세요.");
-    } finally {
-      setIsSubmitting(false);
-    }
+      },
+      {
+        // 화면 이동은 이 페이지에서만 필요한 동작이라 mutate 옵션으로 둬요.
+        onSuccess: () => navigate({ to: "/login" }),
+      },
+    );
   };
 
   const getDuplicateMessage = (key: DuplicateCheckKey) => {
@@ -260,9 +254,9 @@ export default function SignupPage() {
           <button
             type="submit"
             className="mt-3 h-12 w-full rounded-lg bg-blue-600 text-[15px] font-bold text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-            disabled={!canSubmit || isSubmitting}
+            disabled={!canSubmit || signupMutation.isPending}
           >
-            {isSubmitting ? "가입 중" : "가입하기"}
+            {signupMutation.isPending ? "가입 중" : "가입하기"}
           </button>
         </form>
 
