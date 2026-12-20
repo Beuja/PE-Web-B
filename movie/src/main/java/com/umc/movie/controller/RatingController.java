@@ -1,0 +1,57 @@
+package com.umc.movie.controller;
+
+import com.umc.movie.dto.ApiResponse;
+import com.umc.movie.dto.CreateRatingRequest;
+import com.umc.movie.dto.RatingResponse;
+import com.umc.movie.dto.UpdateRatingRequest;
+import com.umc.movie.resolver.LoginMember;
+import com.umc.movie.service.RatingService;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+
+@RestController
+@RequiredArgsConstructor
+public class RatingController {
+
+    private final RatingService ratingService;
+
+    @GetMapping("/members/{memberId}/ratings")
+    public List<RatingResponse> getMemberRatings(@PathVariable Long memberId,
+                                                 @RequestParam(value = "page") long page,
+                                                 @RequestParam(value = "size") long size) {
+        return ratingService.getRatingByMember(memberId, page, size);
+    }
+
+    @PostMapping("/ratings")
+    public ResponseEntity<ApiResponse<RatingResponse>> create(
+            @LoginMember Long memberId,
+            @Valid @RequestBody CreateRatingRequest request
+            ) {
+        RatingResponse response = ratingService.create(memberId, request);
+        return ResponseEntity.status(201)
+                .body(ApiResponse.created("평점 등록에 성공했습니다.", response));
+    }
+
+    @PatchMapping("/ratings/{ratingId}")
+    public ResponseEntity<ApiResponse<Void>> update(
+            @LoginMember Long memberId,
+            @PathVariable Long ratingId,
+            @Valid @RequestBody UpdateRatingRequest request
+    ) {
+        ratingService.update(memberId, ratingId, request);
+        return ResponseEntity.ok(ApiResponse.ok("평점 수정에 성공했습니다.", null));
+    }
+
+    @DeleteMapping("/ratings/{ratingId}")
+    public ResponseEntity<ApiResponse<Void>> delete(
+            @LoginMember Long memberId,
+            @PathVariable Long ratingId
+    ) {
+        ratingService.delete(memberId, ratingId);
+        return ResponseEntity.ok(ApiResponse.ok("평점을 삭제했습니다.", null));
+    }
+}
